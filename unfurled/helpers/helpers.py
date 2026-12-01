@@ -1,11 +1,11 @@
 """Helper functions for scanning activities on the Remote for orphaned or unused entities."""
 
 import logging
+from copy import deepcopy
 from typing import Any
 
-import aiohttp
-
 from ..submodules.base import RemoteModule
+from .exceptions import UnfurledError
 
 _LOG = logging.getLogger(__name__)
 
@@ -23,6 +23,123 @@ class Helpers(RemoteModule):
         api_key="your-api-key-here")
     """
 
+    async def remove_activity_entities(
+        self, activity_id: str, entity_ids: list[str], *, only_unused: bool = True
+    ) -> dict:
+        """Remove selected unused entities from one activity by default.
+
+        Usage is checked against the freshly fetched activity. Referenced
+        entities are skipped unless only_unused=False explicitly permits their
+        removal. Forced removal changes sequences and controls; use with care.
+
+        Fetches the latest definition, replaces changed button mappings and page
+        items, then patches sequences, entity_ids and targeted slider settings.
+        Unrelated settings and pages are preserved; configured Remote entities
+        are never deleted. A selected voice-assistant target is also cleared.
+
+        Returns the updated activity, or the fetched definition for a no-op.
+        No power or activity commands are sent. Requests are not transactional:
+        an API error propagates and earlier writes may already have succeeded.
+        Retrying fetches current state and resumes any remaining cleanup.
+        """
+        if isinstance(entity_ids, str) or any(
+            not isinstance(entity_id, str) or not entity_id for entity_id in entity_ids
+        ):
+            raise ValueError("entity_ids must be a list of non-empty entity ID strings")
+        selected = set(entity_ids)
+        activity = await self._api.get_activity(activity_id)
+        if only_unused:
+            selected -= self._extract_used_entity_ids(activity)
+        if not selected:
+            return activity
+
+        options = deepcopy(activity.get("options", {}))
+        changes: dict[str, Any] = {}
+        included = options.get("included_entities", [])
+        if any(entity["entity_id"] in selected for entity in included):
+            # GET includes enriched descriptors; PATCH expects only ID strings.
+            changes["entity_ids"] = [
+                entity["entity_id"] for entity in included if entity["entity_id"] not in selected
+            ]
+
+        sequences = options.get("sequences", {})
+        cleaned_sequences = {
+            name: [
+                step for step in steps if not self._targets_entity(step.get("command"), selected)
+            ]
+            for name, steps in sequences.items()
+        }
+        if cleaned_sequences != sequences:
+            changes["sequences"] = cleaned_sequences
+
+        mappings = options.get("button_mapping", [])
+        cleaned_mappings = deepcopy(mappings)
+        for mapping in cleaned_mappings:
+            for press in ("short_press", "long_press"):
+                if self._targets_entity(mapping.get(press), selected):
+                    del mapping[press]
+
+        page_updates: list[tuple[str, list[dict]]] = []
+        for page in options.get("user_interface", {}).get("pages", []):
+            items = page.get("items", [])
+            cleaned_items = [item for item in items if not self._ui_item_targets(item, selected)]
+            if cleaned_items != items:
+                # Validate the complete plan before performing any writes.
+                if not page.get("page_id"):
+                    raise ValueError("Cannot update an activity UI page without a page_id")
+                page_updates.append((page["page_id"], cleaned_items))
+
+        slider = options.get("touch_slider", {})
+        if self._targets_entity(slider.get("target"), selected):
+            # Disabling clears the target in Core and avoids automatic fallback.
+            changes["touch_slider"] = {"enabled": False}
+        voice = options.get("voice_assistant", {})
+        if self._targets_entity(voice.get("target"), selected):
+            changes["voice_assistant"] = {}
+
+        # Clear references while their entities are still included, then remove
+        # membership and sequence references together in the final PATCH.
+        if cleaned_mappings != mappings:
+            await self._api.post_activity_buttons(activity_id, cleaned_mappings)
+        for page_id, items in page_updates:
+            await self._api.patch_activity_ui_page(activity_id, page_id, {"items": items})
+        if changes:
+            return await self._api.patch_activity(activity_id, {"options": changes})
+        if cleaned_mappings != mappings or page_updates:
+            return await self._api.get_activity(activity_id)
+        return activity
+
+    @staticmethod
+    def _targets_entity(value: Any, entity_ids: set[str]) -> bool:
+        """Match an entity reference, without inspecting arbitrary command params."""
+        return isinstance(value, dict) and value.get("entity_id") in entity_ids
+
+    @classmethod
+    def _ui_item_targets(cls, item: dict, entity_ids: set[str]) -> bool:
+        """Recognize entity-backed widgets and command buttons."""
+        return bool(cls._ui_item_entity_ids(item) & entity_ids)
+
+    @staticmethod
+    def _ui_item_entity_ids(item: dict) -> set[str]:
+        """Share widget reference rules between usage detection and removal."""
+        used: set[str] = set()
+        command = item.get("command")
+        if isinstance(command, dict) and command.get("entity_id"):
+            used.add(command["entity_id"])
+        if item.get("media_player_id"):
+            used.add(item["media_player_id"])
+        for field, id_key in (
+            ("sensor", "sensor_id"),
+            ("select", "select_id"),
+            ("number", "number_id"),
+            ("slider", "entity_id"),
+            ("webview", "webview_id"),
+        ):
+            widget = item.get(field)
+            if isinstance(widget, dict) and widget.get(id_key):
+                used.add(widget[id_key])
+        return used
+
     async def find_orphaned_entities(
         self,
     ) -> list[dict[str, Any]]:
@@ -38,7 +155,8 @@ class Helpers(RemoteModule):
 
         :return: List of orphaned entity dictionaries (with entity_commands
         and simple_commands removed)
-        :raises ValueError: If neither pin nor api_key is provided
+        :raises UnfurledError: If any request or activity processing fails.
+            Failed scans never return empty or partial results.
 
         Example:
             orphaned = await find_orphaned_entities()
@@ -104,23 +222,26 @@ class Helpers(RemoteModule):
             _LOG.info("Found %d orphaned entities", len(orphaned_entities))
             return orphaned_entities
 
-        except aiohttp.ClientError as err:
-            _LOG.error("Network error while scanning for orphaned entities: %s", err)
-            return orphaned_entities
         except Exception as err:  # pylint: disable=broad-except
-            _LOG.error("Unexpected error while scanning for orphaned entities: %s", err)
-            return orphaned_entities
+            raise UnfurledError("Failed to scan activities for orphaned entities") from err
 
     def _extract_used_entity_ids(self, activity: dict[str, Any]) -> set[str]:
         """
         Extract all entity IDs that are actively used in an activity's sequences,
-        button_mapping, and user_interface.
+        button_mapping, user_interface, touch slider and voice-assistant targets.
 
         :param activity: Full activity dict from GET /api/activities/{id}
         :return: Set of entity_id strings that are referenced
         """
         used: set[str] = set()
         options = activity.get("options", {})
+
+        # A configured target remains a reference even if its control is disabled.
+        for field in ("touch_slider", "voice_assistant"):
+            config = options.get(field) or {}
+            target = config.get("target")
+            if isinstance(target, dict) and target.get("entity_id"):
+                used.add(target["entity_id"])
 
         # sequences: on/off lists of steps; each step may have command.entity_id
         sequences = options.get("sequences", {})
@@ -188,7 +309,8 @@ class Helpers(RemoteModule):
         :param pin: Remote's web-configurator PIN for Basic Auth
         :param api_key: Remote's API key for Bearer token authentication
         :return: List of dicts with activity context and the unused entity info
-        :raises ValueError: If neither pin nor api_key is provided
+        :raises UnfurledError: If any request or activity processing fails.
+            Failed scans never return empty or partial results.
         """
         unused: list[dict[str, Any]] = []
 
@@ -229,12 +351,8 @@ class Helpers(RemoteModule):
             _LOG.info("Found %d unused activity entities", len(unused))
             return unused
 
-        except aiohttp.ClientError as err:
-            _LOG.error("Network error while scanning for unused entities: %s", err)
-            return unused
         except Exception as err:  # pylint: disable=broad-except
-            _LOG.error("Unexpected error while scanning for unused entities: %s", err)
-            return unused
+            raise UnfurledError("Failed to scan activities for unused entities") from err
 
     async def find_orphaned_ir_codesets(self) -> list[dict[str, Any]]:
         """Return custom IR codesets that are not assigned to an IR remote.

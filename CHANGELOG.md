@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+- Activity orphan and unused-entity scans now raise `UnfurledError` on failure
+  instead of returning empty or partial results. The original error is chained.
+
+- Added `remote.helpers.remove_activity_entities()` with `only_unused=True` by
+  default. Explicitly setting it to `False` also removes activity references.
+  Unrelated settings and configured Remote entities are preserved.
+- Extended unused-entity detection to include Remote 3 touch-slider targets,
+  activity voice-assistant targets and webview widgets.
+
+## [Unreleased]
+
 - Added web view entity CRUD, cloning, search, pagination and count APIs,
   Remote UI commands, WebSocket updates, global settings and button presets
   for Remote firmware 2.14.0 and newer.
