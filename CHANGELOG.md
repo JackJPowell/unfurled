@@ -13,6 +13,20 @@ All notable changes to this project are documented in this file.
 - Extended unused-entity detection to include Remote 3 touch-slider targets,
   activity voice-assistant targets and webview widgets.
 
+## [Unreleased]
+
+- Added web view entity CRUD, cloning, search, pagination and count APIs,
+  Remote UI commands, WebSocket updates, global settings and button presets
+  for Remote firmware 2.14.0 and newer.
+- Recognize web view widgets when checking activities for unused entities.
+- Added `RemoteFeatureFlags.webview_available` and documented the firmware
+  capability matrix. Added typed web view payloads for options, credentials,
+  cookies, TLS, button actions, overrides and global settings updates.
+
+## [0.6.7]
+
+- Normalize media duration and position from API responses and WebSocket updates to finite, nonnegative seconds. Numeric strings retain fractional seconds; empty, null, and invalid values become zero, while omitted fields preserve cached progress. This prevents string durations from interrupting Home Assistant media player updates (hass-unfoldedcircle#191).
+
 ## [0.6.6]
 
 - Fixed number and slider widgets being ignored when scanning activities for unused entities, which caused referenced entities to be incorrectly reported as unused.
