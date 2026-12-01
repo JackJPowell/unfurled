@@ -264,7 +264,31 @@ class Helpers(RemoteModule):
         ui = options.get("user_interface", {})
         for page in ui.get("pages", []):
             for item in page.get("items", []):
-                used.update(self._ui_item_entity_ids(item))
+                # Direct command entity
+                cmd = item.get("command", {})
+                if isinstance(cmd, dict) and cmd.get("entity_id"):
+                    used.add(cmd["entity_id"])
+                # media_player_id
+                if item.get("media_player_id"):
+                    used.add(item["media_player_id"])
+                # sensor_id
+                sensor = item.get("sensor", {})
+                if isinstance(sensor, dict) and sensor.get("sensor_id"):
+                    used.add(sensor["sensor_id"])
+                # select_id
+                select = item.get("select", {})
+                if isinstance(select, dict) and select.get("select_id"):
+                    used.add(select["select_id"])
+                # number widgets reference number_id; slider widgets use entity_id
+                number = item.get("number", {})
+                if isinstance(number, dict) and number.get("number_id"):
+                    used.add(number["number_id"])
+                slider = item.get("slider", {})
+                if isinstance(slider, dict) and slider.get("entity_id"):
+                    used.add(slider["entity_id"])
+                webview = item.get("webview", {})
+                if isinstance(webview, dict) and webview.get("webview_id"):
+                    used.add(webview["webview_id"])
 
         return used
 
@@ -275,9 +299,8 @@ class Helpers(RemoteModule):
         Find entities included in activities that are never actually used.
 
         An entity is "unused" when it appears in ``included_entities`` but has no
-        reference in sequences, button_mapping, touch_slider, voice_assistant,
-        or user_interface (commands, media player, sensor, select, number, slider
-        and web view widgets).
+        reference in sequences, button_mapping, or user_interface (commands, media
+        player, sensor, select, number, slider, or web view widgets).
 
         Authentication can be done via PIN (Basic Auth) or API key (Bearer token).
         One of ``pin`` or ``api_key`` must be provided.
