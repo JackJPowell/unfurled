@@ -13,7 +13,7 @@ An async Python library for controlling [Unfolded Circle](https://www.unfoldedci
 - `Dock` class for IR learning, firmware updates, and codeset management
 - mDNS discovery via `zeroconf`
 - Clean exception hierarchy
-- Typed with mypy
+- Type checked with ty
 
 ---
 
@@ -397,6 +397,38 @@ ID to download an available update. `download_only=True` checks that same ID and
 only sends POST when its state is `PENDING` or `ERROR`. HTTP errors propagate to the
 caller, without switching IDs or falling back to `latest`.
 
+### Backup Jobs
+
+```python
+# GET /system/backup/jobs returns zero or one latest job, including jobs
+# started by another client. It returns [] when no job is known.
+jobs = await remote.system.get_backup_jobs()
+
+# Start an export without holding a connection open for the whole backup.
+job = await remote.system.start_backup_export(custom_integrations=False)
+status = await remote.system.get_backup_job(job["job_id"])
+print(status["state"], status["progress"])
+
+# Cancel a running export, or discard an ended job and its retained archive.
+status = await remote.system.delete_backup_job(job["job_id"])
+```
+
+These operations require administrator credentials and firmware supporting backup
+jobs. Results are raw API records, fetched on demand; HTTP errors propagate,
+including errors from unsupported firmware. The device retains only the latest
+job until it is discarded, replaced, or the service restarts. Cancellation is
+cooperative, so the returned state may still be `RUNNING`; running restore jobs
+cannot be cancelled (HTTP 409).
+
+Exports temporarily stop integrations and docks. Completed export archives have a
+limited lease, which polling does not renew. Snapshot operations, archive
+upload/download and backup WebSocket events have no dedicated wrappers here.
+
+The stateless equivalents are `remote.api.get_backup_jobs()`,
+`get_backup_job(job_id)`, `delete_backup_job(job_id)` and
+`post_backup_export(body=None)`. The export body optionally accepts
+`{"custom_integrations": true}`; the server default is false.
+
 ### WebSocket Events
 
 ```python
@@ -471,16 +503,22 @@ offers a numbered menu to inspect state and send commands.
 
 ## Development
 
+Ruff, ty, pytest and coverage settings live in `pyproject.toml`. The `dev`
+dependency group includes the `test`, `lint` and `typing` groups.
+
 ```bash
+# Install development dependencies
+uv sync --locked
+
 # Run tests
 uv run pytest
 
 # Type checking
-uv run mypy unfurled/
+uv run ty check
 
 # Lint / format
-uv run ruff check unfurled/
-uv run ruff format unfurled/
+uv run ruff check
+uv run ruff format
 ```
 
 ---

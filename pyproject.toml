@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "unfurled"
-version = "0.7.0"
+version = "0.7.1"
 description = "Python async API for Unfolded Circle remotes and docks"
 readme = "README.md"
 license = { text = "MIT" }
@@ -30,17 +30,6 @@ dependencies = [
     "zeroconf>=0.128",
 ]
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.0",
-    "pytest-asyncio>=0.23",
-    "aioresponses>=0.7.8",
-    "pytest-mock>=3.12",
-    "ruff>=0.3",
-    "pytest-cov>=4.0",
-    "mypy>=2.0.0",
-]
-
 [project.urls]
 Homepage = "https://github.com/jackjpowell/unfurled"
 Repository = "https://github.com/jackjpowell/unfurled"
@@ -53,42 +42,40 @@ packages = ["unfurled"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "--tb=short -q --cov=unfurled --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["unfurled"]
+
+[tool.coverage.report]
+show_missing = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+include = ["pyproject.toml", "unfurled/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
-[tool.mypy]
-python_version = "3.11"
-strict = false
-ignore_missing_imports = true
-warn_return_any = false
-warn_unused_ignores = true
-disallow_untyped_defs = true
-check_untyped_defs = true
-no_implicit_optional = true
-exclude = ["tests/*", "pyUnfoldedCircle/*"]
+[tool.ty.environment]
+python-version = "3.11"
 
-[tool.pylint.main]
-ignore = ["tests, README.md, test/*"]
-
-[tool.pylint.messages_control]
-disable = [
-    "protected-access",   # W0212 - intentional cross-module sub-object access
-    "broad-exception-caught",
-] 
+[tool.ty.src]
+include = ["unfurled"]
 
 [dependency-groups]
-dev = [
+test = [
     "aioresponses>=0.7.8",
-    "mypy>=2.0.0",
-    "pylint>=4.0.5",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.23",
     "pytest-cov>=7.1.0",
     "pytest-mock>=3.12",
-    "ruff>=0.3",
+]
+lint = ["ruff>=0.3"]
+typing = ["ty"]
+dev = [
+    {include-group = "test"},
+    {include-group = "lint"},
+    {include-group = "typing"},
 ]

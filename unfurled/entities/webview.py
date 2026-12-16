@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from .webview_options import WebViewOptions, WebViewUpdate
 
@@ -61,7 +61,7 @@ class WebView:
     @property
     def options(self) -> WebViewOptions:
         """Copy of options returned by Core, including secret-presence flags."""
-        return cast(WebViewOptions, deepcopy(self._data.get("options", {})))
+        return deepcopy(self._data.get("options", {}))
 
     @property
     def url(self) -> str:

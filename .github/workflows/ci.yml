@@ -10,6 +10,8 @@ jobs:
   test:
     name: "Python ${{ matrix.python-version }}"
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
 
     strategy:
       fail-fast: false
@@ -24,19 +26,22 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - uses: astral-sh/setup-uv@v7
+
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+        run: uv sync --locked
 
       - name: Lint with ruff
-        run: ruff check unfurled/ tests/
+        run: uv run --locked ruff check
 
       - name: Check formatting with ruff
-        run: ruff format --check unfurled/ tests/
+        run: uv run --locked ruff format --check
+
+      - name: Type check with ty
+        run: uv run --locked ty check
 
       - name: Run tests
-        run: pytest --tb=short -q
+        run: uv run --locked pytest
 
       - name: Upload coverage
         if: matrix.python-version == '3.13'

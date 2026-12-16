@@ -291,6 +291,44 @@ class System(RemoteModule):
         return data
 
     # ------------------------------------------------------------------
+    # Backup jobs
+    # ------------------------------------------------------------------
+
+    async def get_backup_jobs(self) -> list[dict]:
+        """Return the latest backup job as a list of zero or one raw records.
+
+        Requires administrator access. Jobs are queried on demand and are not
+        cached during Remote initialization or updates. Polling does not renew
+        the lease of a completed export archive.
+        """
+        await self._ensure_awake()
+        return await self._api.get_backup_jobs()
+
+    async def get_backup_job(self, job_id: str) -> dict:
+        """Return progress, state and any result or error for a backup job."""
+        await self._ensure_awake()
+        return await self._api.get_backup_job(job_id)
+
+    async def delete_backup_job(self, job_id: str) -> dict:
+        """Cancel a running export/snapshot, or discard an ended job and archive.
+
+        Cancellation is cooperative: poll until the job has ended. A running
+        restore cannot be cancelled and raises an HTTP error (409).
+        """
+        await self._ensure_awake()
+        return await self._api.delete_backup_job(job_id)
+
+    async def start_backup_export(self, *, custom_integrations: bool = False) -> dict:
+        """Start an export job and return immediately with its initial record.
+
+        Integrations and docks are stopped during backup. Poll the returned
+        ``job_id`` with :meth:`get_backup_job`. The archive is retained under a
+        limited lease after completion; archive transfers are not wrapped here.
+        """
+        await self._ensure_awake()
+        return await self._api.post_backup_export({"custom_integrations": custom_integrations})
+
+    # ------------------------------------------------------------------
     # Wireless charging
     # ------------------------------------------------------------------
 

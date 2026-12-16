@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.7.1]
+
+- Standardized development tooling on Ruff, ty and pytest, with configuration
+  in `pyproject.toml` and matching checks in CI.
+
+- Added backup job listing, status, cancellation/discarding and export creation
+  to `CoreAPI` and `remote.system`. Snapshot operations and archive transfers
+  remain deferred.
+
 ## [0.7.0]
 
 - Activity orphan and unused-entity scans now raise `UnfurledError` on failure

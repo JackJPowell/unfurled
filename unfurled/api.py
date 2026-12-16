@@ -448,6 +448,40 @@ class CoreAPI:
         return await self.post_system_update("latest", body)
 
     # ------------------------------------------------------------------
+    # Backup jobs
+    # ------------------------------------------------------------------
+
+    async def get_backup_jobs(self) -> list[dict]:
+        """GET /system/backup/jobs - zero or one latest backup job.
+
+        Requires administrator access. Querying jobs does not renew an export
+        archive's lease. Unsupported firmware errors propagate to the caller.
+        """
+        return await self._get("system/backup/jobs")
+
+    async def get_backup_job(self, job_id: str) -> dict:
+        """GET /system/backup/jobs/{job_id}, including progress and results."""
+        return await self._get(f"system/backup/jobs/{self._path_segment(job_id)}")
+
+    async def delete_backup_job(self, job_id: str) -> dict:
+        """DELETE /system/backup/jobs/{job_id} - cancel or discard a job.
+
+        Running exports and snapshots are cancelled cooperatively; the returned
+        job may still be RUNNING. Running restores cannot be cancelled (409).
+        Ended jobs are discarded along with their retained archive.
+        """
+        return await self._delete(f"system/backup/jobs/{self._path_segment(job_id)}")
+
+    async def post_backup_export(self, body: dict | None = None) -> dict:
+        """POST /system/backup/export - start an export and return its job.
+
+        The optional body accepts ``custom_integrations`` (default false).
+        Integrations and docks are stopped during backup. The completed archive
+        is retained temporarily; downloading it is a separate operation.
+        """
+        return await self._post("system/backup/export", json=body)
+
+    # ------------------------------------------------------------------
     # Activities
     # ------------------------------------------------------------------
 
